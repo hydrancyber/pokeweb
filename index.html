@@ -16,8 +16,8 @@ button.pri{background:var(--ac);border-color:var(--ac);color:#1a0b06;font-weight
 </style></head><body>
 <div class="box">
   <h1>길을 잃은 세계의 포켓몬</h1><p class="sub">초대받은 사람만 들어올 수 있어요</p>
-  <div id="load" class="hide" style="text-align:center;padding:20px 0">게임을 불러오는 중…</div>
-  <div id="form">
+  <div id="load" style="text-align:center;padding:20px 0">게임을 불러오는 중…</div>
+  <div id="form" class="hide">
     <div class="tabs"><button id="t-in" class="on">로그인</button><button id="t-up">초대코드로 가입</button></div>
     <input id="em" autocomplete="username" autocapitalize="none" placeholder="아이디 (또는 이메일)">
     <input id="pw" type="password" autocomplete="current-password" placeholder="비밀번호 (6자 이상)">
@@ -45,7 +45,11 @@ function human(e){var m=String((e&&e.message)||e||'');
   return'문제가 생겼어요. 잠시 뒤에 다시 해 주세요.'}
 function setMode(m){mode=m;$('t-in').className=m==='in'?'on':'';$('t-up').className=m==='up'?'on':'';$('iv').className=m==='up'?'':'hide';$('pw2').className=m==='up'?'':'hide';$('go').textContent=m==='in'?'로그인':'가입하고 들어가기';msg('')}
 $('t-in').onclick=function(){setMode('in')};$('t-up').onclick=function(){setMode('up')};
-if(!C.url||!C.key||!window.supabase){msg('서버 설정(config.js)이 비어 있어요.');$('go').disabled=true;return}
+// 처음엔 '불러오는 중'을 보여 주고, 저장된 로그인 기록이 없을 때만 로그인 창을 띄운다.
+function showForm(){$('load').className='hide';$('form').className=''}
+var saved=false;try{for(var i=0;i<localStorage.length;i++){if(/^sb-.*-auth-token$/.test(localStorage.key(i)))saved=true}}catch(e){}
+if(!saved)showForm();
+if(!C.url||!C.key||!window.supabase){showForm();msg('서버 설정(config.js)이 비어 있어요.');$('go').disabled=true;return}
 var sb=window.supabase.createClient(C.url,C.key,{auth:{persistSession:true,autoRefreshToken:true}});
 // 로그인에 성공하면 비공개 저장소에서 게임 본체를 받아 이 페이지를 통째로 교체한다.
 async function launch(){
@@ -66,6 +70,13 @@ $('go').onclick=async function(){
     await launch()}catch(e){msg(human(e))}
   busy=false};
 // 이미 로그인된 브라우저라면 바로 들어간다.
-sb.auth.getSession().then(function(r){if(r.data&&r.data.session)launch()});
+// 저장된 로그인 정보가 아직 유효한지 서버에 확인한 뒤에 들어간다. (만료된 정보로 들어가면 게임 안에서 '로그인이 필요해요'가 반복된다)
+sb.auth.getSession().then(async function(r){
+  if(!(r.data&&r.data.session)){showForm();return}
+  try{var g=await sb.auth.getUser();if(g.error||!g.data||!g.data.user)throw (g.error||new Error('no user'))}
+  catch(e){var st=e&&e.status,tx=String((e&&e.message)||e);
+    if(st===400||st===401||st===403||/JWT|session|token|user/i.test(tx)){try{await sb.auth.signOut({scope:'local'})}catch(x){}showForm();msg('로그인이 만료됐어요. 다시 로그인해 주세요.');return}
+    showForm();msg('서버에 연결하지 못했어요. 잠시 뒤에 다시 해 주세요.');return}
+  launch()});
 })();
 </script></body></html>
